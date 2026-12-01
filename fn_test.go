@@ -4127,6 +4127,22 @@ func TestAzQuery(t *testing.T) {
 		}
 	})
 
+	t.Run("InferServicePrincipalEmptyTokenFile", func(t *testing.T) {
+		c := onePage()
+		var cred azcore.TokenCredential
+		creds := map[string]string{WorkloadIdentityCredentialPath: "", TenantID: spCreds[TenantID], ClientID: "id"}
+		_, err := newCapturingAQ(c, &cred).azQuery(context.Background(), creds, baseIn(), logging.NewNopLogger())
+		if err == nil || !strings.Contains(err.Error(), "failed to initialize service principal provider") {
+			t.Errorf("want service principal init error, got %v", err)
+		}
+		if cred != nil {
+			t.Errorf("want no credential, got %T", cred)
+		}
+		if len(c.reqs) != 0 {
+			t.Errorf("client must not be called, got %d calls", len(c.reqs))
+		}
+	})
+
 	t.Run("InferServicePrincipalMultipleEntries", func(t *testing.T) {
 		c := onePage()
 		var cred azcore.TokenCredential

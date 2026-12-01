@@ -309,7 +309,7 @@ identity:
 ```
 
 #### Default
-When `identity` or `identity.type` is omitted, workload identity is used if the credentials JSON is a single object (not an array) with a non-empty `federatedTokenFile` and no (or empty) `clientSecret`. Otherwise service principal is used, including any JSON array, even with one entry.
+Used when `identity.type` is omitted and the credentials do not match the workload identity rule in [Choosing the identity type](#choosing-the-identity-type-when-identitytype-is-omitted).
 
 ```yaml
 apiVersion: azresourcegraph.fn.crossplane.io/v1beta1
@@ -317,7 +317,7 @@ kind: Input
 ```
 
 ### Using Workload Identity Credentials
-`identity.type` is optional when the credentials JSON is a single object (not an array) with `federatedTokenFile` and no `clientSecret`.
+`identity.type` is optional when the credentials match the rule in [Choosing the identity type](#choosing-the-identity-type-when-identitytype-is-omitted).
 
 ```yaml
 apiVersion: azresourcegraph.fn.crossplane.io/v1beta1
@@ -325,3 +325,6 @@ kind: Input
 identity:
   type: AzureWorkloadIdentityCredentials
 ```
+
+### Choosing the identity type when identity.type is omitted
+When `identity` or `identity.type` is omitted, workload identity is used if the credentials JSON is a single object (not an array) with a non-empty `federatedTokenFile` and no (or empty) `clientSecret`. Otherwise service principal is used, including any JSON array, even with one entry. An explicit `identity.type` always takes precedence.
