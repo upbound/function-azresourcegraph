@@ -198,6 +198,7 @@ With the secret containing:
 - Load is distributed evenly across all configured service principals
 - The function cycles through: SP-0 → SP-1 → SP-2 → SP-0 → SP-1 → SP-2...
 - Single service principal format is still supported for backward compatibility
+- An array with one entry is treated as a single service principal and does not advance the round-robin counter
 
 ### Benefits
 
@@ -327,4 +328,4 @@ identity:
 ```
 
 ### Choosing the identity type when identity.type is omitted
-When `identity` or `identity.type` is omitted, workload identity is used if the credentials JSON is a single object (not an array) with a non-empty `federatedTokenFile` and no (or empty) `clientSecret`. Otherwise service principal is used, including any JSON array, even with one entry. An explicit `identity.type` always takes precedence.
+When `identity` or `identity.type` is omitted, workload identity is used if the credentials JSON is a single object, or an array with exactly one entry, with a non-empty `federatedTokenFile` and no (or empty) `clientSecret`. Otherwise service principal is used, including arrays with more than one entry. An explicit `identity.type` always takes precedence.

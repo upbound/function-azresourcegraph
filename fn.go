@@ -555,6 +555,14 @@ func (a *AzureQuery) setupQueryRequest(in *v1beta1.Input, allSubscriptionIDs []s
 	return queryRequest
 }
 
+// unwrapSingleEntry returns the only entry of a one-entry credentials array, else creds unchanged.
+func unwrapSingleEntry(creds interface{}) interface{} {
+	if v, ok := creds.([]map[string]string); ok && len(v) == 1 {
+		return v[0]
+	}
+	return creds
+}
+
 // resolveIdentityType returns the explicit identity type, else infers it from the credentials.
 func resolveIdentityType(in *v1beta1.Input, creds interface{}) v1beta1.IdentityType {
 	if in != nil && in.Identity != nil && in.Identity.Type != "" {
@@ -571,6 +579,7 @@ func (a *AzureQuery) azQuery(ctx context.Context, azureCreds interface{}, in *v1
 	var selectedCreds map[string]string
 	var allSubscriptionIDs []string
 	var client resourcesClient
+	azureCreds = unwrapSingleEntry(azureCreds)
 	identityType := resolveIdentityType(in, azureCreds)
 
 	// Handle different credential formats and extract subscription IDs
