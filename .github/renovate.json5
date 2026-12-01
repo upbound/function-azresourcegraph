@@ -3,6 +3,10 @@
   extends: [
     'config:recommended',
   ],
+  // The Mend Renovate app's org default is Silent (mode=silent): Renovate scans
+  // but opens no PRs or Dependency Dashboard until someone approves updates in
+  // the Mend portal. Repo config overrides it; tested on function-insights-query.
+  mode: 'full',
   ignorePaths: [
     // Renovate defaults
     '**/node_modules/**',
@@ -20,8 +24,8 @@
     '.github/workflows/tag.yml',
   ],
   crossplane: {
-    fileMatch: [
-      '(^|/)example/.*\\.ya?ml$',
+    managerFilePatterns: [
+      '/(^|/)example/.*\\.ya?ml$/',
     ],
   },
   packageRules: [
@@ -50,6 +54,32 @@
       pinDigests: true,
     },
     {
+      // Base image updates merge themselves after e2e, like security fixes: a new
+      // distroless digest is how the base image gets its fixes (CA certificates,
+      // tzdata), and OSV can't flag those. Pin and digest updates only (same tag,
+      // new build); a tag change (e.g. debian12 -> debian13) still gets a review.
+      // One grouped PR: e2e runs one at a time per repo and GitHub keeps only one
+      // waiting run, so fewer parallel automatic PRs means fewer cancelled runs.
+      matchManagers: [
+        'dockerfile',
+      ],
+      matchPackageNames: [
+        '!golang',
+      ],
+      matchUpdateTypes: [
+        'pinDigest',
+        'digest',
+      ],
+      groupName: 'base images',
+      labels: [
+        'automated',
+        'run-e2e-tests',
+      ],
+      autoApprove: true,
+      automerge: true,
+      automergeType: 'pr',
+    },
+    {
       matchManagers: [
         'crossplane',
       ],
@@ -63,7 +93,8 @@
   // (OSV data), Renovate opens a PR right away, labels it for e2e, approves it and
   // merges it once the branch protection's required checks pass (build, lint and
   // unit-test, plus e2e in repos with an e2e/ harness; solutions-gitops-prod).
-  // Every other update still waits for a human review.
+  // Base image pin/digest updates merge themselves the same way (packageRules
+  // above). Every other update still waits for a human review.
   // Go itself counts: the build toolchain is the `toolchain` line in go.mod (the
   // shared CI and e2e workflows build with it), so a Go patch release with an
   // advisory lands in this PR too.
