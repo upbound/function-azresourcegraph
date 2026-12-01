@@ -158,7 +158,7 @@ func (f *Function) parseInputAndCredentials(req *fnv1.RunFunctionRequest, rsp *f
 	}
 
 	// Log credential format detection
-	switch v := azureCreds.(type) {
+	switch v := unwrapSingleEntry(azureCreds).(type) {
 	case map[string]string:
 		f.log.Info("Single service principal mode detected")
 	case []map[string]string:
@@ -555,16 +555,32 @@ func (a *AzureQuery) setupQueryRequest(in *v1beta1.Input, allSubscriptionIDs []s
 	return queryRequest
 }
 
+// unwrapSingleEntry returns the only entry of a one-entry credentials array, else creds unchanged.
+func unwrapSingleEntry(creds interface{}) interface{} {
+	if v, ok := creds.([]map[string]string); ok && len(v) == 1 {
+		return v[0]
+	}
+	return creds
+}
+
+// resolveIdentityType returns the explicit identity type, else infers it from the credentials.
+func resolveIdentityType(in *v1beta1.Input, creds interface{}) v1beta1.IdentityType {
+	if in != nil && in.Identity != nil && in.Identity.Type != "" {
+		return in.Identity.Type
+	}
+	if m, ok := creds.(map[string]string); ok && m[WorkloadIdentityCredentialPath] != "" && m[ClientSecret] == "" {
+		return v1beta1.IdentityTypeAzureWorkloadIdentityCredentials
+	}
+	return v1beta1.IdentityTypeAzureServicePrincipalCredentials
+}
+
 // azQuery is a concrete implementation that interacts with Azure Resource Graph API.
-func (a *AzureQuery) azQuery(ctx context.Context, azureCreds interface{}, in *v1beta1.Input, log logging.Logger) (results armresourcegraph.ClientResourcesResponse, err error) { //nolint:gocyclo // complexity can not be reduced as it's a result of choosing correct identity and credentials for it
+func (a *AzureQuery) azQuery(ctx context.Context, azureCreds interface{}, in *v1beta1.Input, log logging.Logger) (results armresourcegraph.ClientResourcesResponse, err error) {
 	var selectedCreds map[string]string
 	var allSubscriptionIDs []string
 	var client resourcesClient
-	identityType := v1beta1.IdentityTypeAzureServicePrincipalCredentials
-
-	if in.Identity != nil && in.Identity.Type != "" {
-		identityType = in.Identity.Type
-	}
+	azureCreds = unwrapSingleEntry(azureCreds)
+	identityType := resolveIdentityType(in, azureCreds)
 
 	// Handle different credential formats and extract subscription IDs
 	switch v := azureCreds.(type) {

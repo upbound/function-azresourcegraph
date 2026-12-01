@@ -198,6 +198,7 @@ With the secret containing:
 - Load is distributed evenly across all configured service principals
 - The function cycles through: SP-0 → SP-1 → SP-2 → SP-0 → SP-1 → SP-2...
 - Single service principal format is still supported for backward compatibility
+- An array with one entry is treated as a single service principal and does not advance the round-robin counter
 
 ### Benefits
 
@@ -309,15 +310,22 @@ identity:
 ```
 
 #### Default
+Used when `identity.type` is omitted and the credentials do not match the workload identity rule in [Choosing the identity type](#choosing-the-identity-type-when-identitytype-is-omitted).
+
 ```yaml
 apiVersion: azresourcegraph.fn.crossplane.io/v1beta1
 kind: Input
 ```
 
 ### Using Workload Identity Credentials
+`identity.type` is optional when the credentials match the rule in [Choosing the identity type](#choosing-the-identity-type-when-identitytype-is-omitted).
+
 ```yaml
 apiVersion: azresourcegraph.fn.crossplane.io/v1beta1
 kind: Input
 identity:
   type: AzureWorkloadIdentityCredentials
 ```
+
+### Choosing the identity type when identity.type is omitted
+When `identity` or `identity.type` is omitted, workload identity is used if the credentials JSON is a single object, or an array with exactly one entry, with a non-empty `federatedTokenFile` and no (or empty) `clientSecret`. Otherwise service principal is used, including arrays with more than one entry. An explicit `identity.type` always takes precedence. Inference and one-entry arrays are available in releases after v0.13.0; earlier releases default to service principal and need an explicit `identity.type` with a single-object credential for workload identity.

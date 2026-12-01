@@ -65,6 +65,7 @@ type Input struct {
 	MaxResults *int `json:"maxResults,omitempty"`
 
 	// Identity defines the type of identity used for authentication to the Microsoft Graph API.
+	// When omitted, workload identity is used if the credentials JSON is a single object (or a one-entry array) with a non-empty federatedTokenFile and no or empty clientSecret, otherwise service principal.
 	// +optional
 	Identity *Identity `json:"identity,omitempty"`
 }
@@ -76,9 +77,9 @@ type Identity struct {
 }
 
 const (
-	// IdentityTypeAzureServicePrincipalCredentials defines default IdentityType which uses client id/client secret pair for authentication
+	// IdentityTypeAzureServicePrincipalCredentials uses client id/client secret pair for authentication
 	IdentityTypeAzureServicePrincipalCredentials IdentityType = "AzureServicePrincipalCredentials"
-	// IdentityTypeAzureWorkloadIdentityCredentials defines default IdentityType which uses workload identity credentials for authentication
+	// IdentityTypeAzureWorkloadIdentityCredentials uses workload identity credentials for authentication
 	IdentityTypeAzureWorkloadIdentityCredentials IdentityType = "AzureWorkloadIdentityCredentials"
 )
 
