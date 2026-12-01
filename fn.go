@@ -158,7 +158,7 @@ func (f *Function) parseInputAndCredentials(req *fnv1.RunFunctionRequest, rsp *f
 	}
 
 	// Log credential format detection
-	switch v := azureCreds.(type) {
+	switch v := unwrapSingleEntry(azureCreds).(type) {
 	case map[string]string:
 		f.log.Info("Single service principal mode detected")
 	case []map[string]string:

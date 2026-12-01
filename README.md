@@ -328,4 +328,4 @@ identity:
 ```
 
 ### Choosing the identity type when identity.type is omitted
-When `identity` or `identity.type` is omitted, workload identity is used if the credentials JSON is a single object, or an array with exactly one entry, with a non-empty `federatedTokenFile` and no (or empty) `clientSecret`. Otherwise service principal is used, including arrays with more than one entry. An explicit `identity.type` always takes precedence.
+When `identity` or `identity.type` is omitted, workload identity is used if the credentials JSON is a single object, or an array with exactly one entry, with a non-empty `federatedTokenFile` and no (or empty) `clientSecret`. Otherwise service principal is used, including arrays with more than one entry. An explicit `identity.type` always takes precedence. Inference and one-entry arrays are available in releases after v0.13.0; earlier releases default to service principal and need an explicit `identity.type` with a single-object credential for workload identity.

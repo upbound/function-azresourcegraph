@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -4223,6 +4224,69 @@ func TestAzQuery(t *testing.T) {
 		}
 		if _, ok := cred.(*azidentity.ClientSecretCredential); !ok {
 			t.Errorf("want *azidentity.ClientSecretCredential, got %T", cred)
+		}
+	})
+	t.Run("InferWorkloadIdentityEmptyIdentityType", func(t *testing.T) {
+		c := onePage()
+		var cred azcore.TokenCredential
+		in := baseIn()
+		in.Identity = &v1beta1.Identity{Type: ""}
+		creds := map[string]string{WorkloadIdentityCredentialPath: newTokenFile(t), TenantID: "tenant", ClientID: "id"}
+		if _, err := newCapturingAQ(c, &cred).azQuery(context.Background(), creds, in, logging.NewNopLogger()); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := cred.(*azidentity.WorkloadIdentityCredential); !ok {
+			t.Errorf("want *azidentity.WorkloadIdentityCredential, got %T", cred)
+		}
+		if len(c.reqs) != 1 {
+			t.Errorf("want 1 call, got %d", len(c.reqs))
+		}
+	})
+
+	t.Run("InferWorkloadIdentityEmptyClientSecret", func(t *testing.T) {
+		c := onePage()
+		var cred azcore.TokenCredential
+		creds := map[string]string{WorkloadIdentityCredentialPath: newTokenFile(t), TenantID: "tenant", ClientID: "id", ClientSecret: ""}
+		if _, err := newCapturingAQ(c, &cred).azQuery(context.Background(), creds, baseIn(), logging.NewNopLogger()); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := cred.(*azidentity.WorkloadIdentityCredential); !ok {
+			t.Errorf("want *azidentity.WorkloadIdentityCredential, got %T", cred)
+		}
+		if len(c.reqs) != 1 {
+			t.Errorf("want 1 call, got %d", len(c.reqs))
+		}
+	})
+
+	t.Run("OneEntryArrayDoesNotAdvanceRoundRobinCounter", func(t *testing.T) {
+		c := onePage()
+		var cred azcore.TokenCredential
+		creds := []map[string]string{{TenantID: spCreds[TenantID], ClientID: "id", ClientSecret: spCreds[ClientSecret], SubscriptionID: "sub-a"}}
+		before := atomic.LoadUint64(&servicePrincipalCounter)
+		if _, err := newCapturingAQ(c, &cred).azQuery(context.Background(), creds, baseIn(), logging.NewNopLogger()); err != nil {
+			t.Fatal(err)
+		}
+		if after := atomic.LoadUint64(&servicePrincipalCounter); after != before {
+			t.Errorf("counter advanced from %d to %d", before, after)
+		}
+	})
+
+	t.Run("MultipleEntriesWorkloadIdentityShapedStayServicePrincipal", func(t *testing.T) {
+		c := onePage()
+		var cred azcore.TokenCredential
+		creds := []map[string]string{
+			{WorkloadIdentityCredentialPath: newTokenFile(t), TenantID: "tenant", ClientID: "id-a"},
+			{WorkloadIdentityCredentialPath: newTokenFile(t), TenantID: "tenant", ClientID: "id-b"},
+		}
+		_, err := newCapturingAQ(c, &cred).azQuery(context.Background(), creds, baseIn(), logging.NewNopLogger())
+		if err == nil || !strings.Contains(err.Error(), "failed to initialize service principal provider") {
+			t.Errorf("want service principal init error, got %v", err)
+		}
+		if cred != nil {
+			t.Errorf("want no credential, got %T", cred)
+		}
+		if len(c.reqs) != 0 {
+			t.Errorf("client must not be called, got %d calls", len(c.reqs))
 		}
 	})
 }

@@ -77,9 +77,9 @@ type Identity struct {
 }
 
 const (
-	// IdentityTypeAzureServicePrincipalCredentials defines default IdentityType which uses client id/client secret pair for authentication
+	// IdentityTypeAzureServicePrincipalCredentials uses client id/client secret pair for authentication
 	IdentityTypeAzureServicePrincipalCredentials IdentityType = "AzureServicePrincipalCredentials"
-	// IdentityTypeAzureWorkloadIdentityCredentials defines default IdentityType which uses workload identity credentials for authentication
+	// IdentityTypeAzureWorkloadIdentityCredentials uses workload identity credentials for authentication
 	IdentityTypeAzureWorkloadIdentityCredentials IdentityType = "AzureWorkloadIdentityCredentials"
 )
 
