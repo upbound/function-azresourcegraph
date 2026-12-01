@@ -13,6 +13,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resourcegraph/armresourcegraph"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -4049,6 +4050,101 @@ func TestAzQuery(t *testing.T) {
 		}
 		if len(c.reqs) != 1 {
 			t.Errorf("want 1 call, got %d", len(c.reqs))
+		}
+	})
+
+	newCapturingAQ := func(c *fakeResourcesClient, captured *azcore.TokenCredential) *AzureQuery {
+		return &AzureQuery{newClient: func(cred azcore.TokenCredential) (resourcesClient, error) {
+			*captured = cred
+			return c, nil
+		}}
+	}
+	newTokenFile := func(t *testing.T) string {
+		tokenFile := filepath.Join(t.TempDir(), "token")
+		if err := os.WriteFile(tokenFile, []byte("token"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return tokenFile
+	}
+	onePage := func() *fakeResourcesClient {
+		return &fakeResourcesClient{pages: []armresourcegraph.ClientResourcesResponse{page(nil, nil, row("a"))}}
+	}
+
+	t.Run("InferWorkloadIdentity", func(t *testing.T) {
+		c := onePage()
+		var cred azcore.TokenCredential
+		creds := map[string]string{WorkloadIdentityCredentialPath: newTokenFile(t), TenantID: "tenant", ClientID: "id"}
+		if _, err := newCapturingAQ(c, &cred).azQuery(context.Background(), creds, baseIn(), logging.NewNopLogger()); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := cred.(*azidentity.WorkloadIdentityCredential); !ok {
+			t.Errorf("want *azidentity.WorkloadIdentityCredential, got %T", cred)
+		}
+		if len(c.reqs) != 1 {
+			t.Errorf("want 1 call, got %d", len(c.reqs))
+		}
+	})
+
+	t.Run("InferServicePrincipalWithSecret", func(t *testing.T) {
+		c := onePage()
+		var cred azcore.TokenCredential
+		creds := map[string]string{TenantID: spCreds[TenantID], ClientID: "id", ClientSecret: spCreds[ClientSecret]}
+		if _, err := newCapturingAQ(c, &cred).azQuery(context.Background(), creds, baseIn(), logging.NewNopLogger()); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := cred.(*azidentity.ClientSecretCredential); !ok {
+			t.Errorf("want *azidentity.ClientSecretCredential, got %T", cred)
+		}
+	})
+
+	t.Run("InferServicePrincipalTokenFileAndSecret", func(t *testing.T) {
+		c := onePage()
+		var cred azcore.TokenCredential
+		creds := map[string]string{WorkloadIdentityCredentialPath: newTokenFile(t), TenantID: spCreds[TenantID], ClientID: "id", ClientSecret: spCreds[ClientSecret]}
+		if _, err := newCapturingAQ(c, &cred).azQuery(context.Background(), creds, baseIn(), logging.NewNopLogger()); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := cred.(*azidentity.ClientSecretCredential); !ok {
+			t.Errorf("want *azidentity.ClientSecretCredential, got %T", cred)
+		}
+	})
+
+	t.Run("ExplicitServicePrincipalWinsOverTokenFile", func(t *testing.T) {
+		c := onePage()
+		var cred azcore.TokenCredential
+		in := baseIn()
+		in.Identity = &v1beta1.Identity{Type: v1beta1.IdentityTypeAzureServicePrincipalCredentials}
+		creds := map[string]string{WorkloadIdentityCredentialPath: newTokenFile(t), TenantID: spCreds[TenantID], ClientID: "id"}
+		_, err := newCapturingAQ(c, &cred).azQuery(context.Background(), creds, in, logging.NewNopLogger())
+		if err == nil || !strings.Contains(err.Error(), "failed to initialize service principal provider") {
+			t.Errorf("want service principal init error, got %v", err)
+		}
+		if _, ok := cred.(*azidentity.WorkloadIdentityCredential); ok {
+			t.Errorf("must not build a workload identity credential")
+		}
+		if len(c.reqs) != 0 {
+			t.Errorf("client must not be called, got %d calls", len(c.reqs))
+		}
+	})
+
+	t.Run("InferServicePrincipalMultipleEntries", func(t *testing.T) {
+		c := onePage()
+		var cred azcore.TokenCredential
+		creds := []map[string]string{
+			{TenantID: spCreds[TenantID], ClientID: "id-a", ClientSecret: spCreds[ClientSecret], SubscriptionID: "sub-a"},
+			{TenantID: spCreds[TenantID], ClientID: "id-b", ClientSecret: spCreds[ClientSecret], SubscriptionID: "sub-b"},
+		}
+		if _, err := newCapturingAQ(c, &cred).azQuery(context.Background(), creds, baseIn(), logging.NewNopLogger()); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := cred.(*azidentity.ClientSecretCredential); !ok {
+			t.Errorf("want *azidentity.ClientSecretCredential, got %T", cred)
+		}
+		if len(c.reqs) < 1 {
+			t.Fatalf("want at least 1 call, got %d", len(c.reqs))
+		}
+		if diff := cmp.Diff([]*string{to.Ptr("sub-a"), to.Ptr("sub-b")}, c.reqs[0].Subscriptions); diff != "" {
+			t.Errorf("subscriptions: -want +got:\n%s", diff)
 		}
 	})
 }

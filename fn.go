@@ -555,16 +555,23 @@ func (a *AzureQuery) setupQueryRequest(in *v1beta1.Input, allSubscriptionIDs []s
 	return queryRequest
 }
 
+// resolveIdentityType returns the explicit identity type, else infers it from the credentials.
+func resolveIdentityType(in *v1beta1.Input, creds interface{}) v1beta1.IdentityType {
+	if in != nil && in.Identity != nil && in.Identity.Type != "" {
+		return in.Identity.Type
+	}
+	if m, ok := creds.(map[string]string); ok && m[WorkloadIdentityCredentialPath] != "" && m[ClientSecret] == "" {
+		return v1beta1.IdentityTypeAzureWorkloadIdentityCredentials
+	}
+	return v1beta1.IdentityTypeAzureServicePrincipalCredentials
+}
+
 // azQuery is a concrete implementation that interacts with Azure Resource Graph API.
-func (a *AzureQuery) azQuery(ctx context.Context, azureCreds interface{}, in *v1beta1.Input, log logging.Logger) (results armresourcegraph.ClientResourcesResponse, err error) { //nolint:gocyclo // complexity can not be reduced as it's a result of choosing correct identity and credentials for it
+func (a *AzureQuery) azQuery(ctx context.Context, azureCreds interface{}, in *v1beta1.Input, log logging.Logger) (results armresourcegraph.ClientResourcesResponse, err error) {
 	var selectedCreds map[string]string
 	var allSubscriptionIDs []string
 	var client resourcesClient
-	identityType := v1beta1.IdentityTypeAzureServicePrincipalCredentials
-
-	if in.Identity != nil && in.Identity.Type != "" {
-		identityType = in.Identity.Type
-	}
+	identityType := resolveIdentityType(in, azureCreds)
 
 	// Handle different credential formats and extract subscription IDs
 	switch v := azureCreds.(type) {

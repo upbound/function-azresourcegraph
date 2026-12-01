@@ -29,8 +29,9 @@ spec:
               More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
             type: string
           identity:
-            description: Identity defines the type of identity used for authentication
-              to the Microsoft Graph API.
+            description: |-
+              Identity defines the type of identity used for authentication to the Microsoft Graph API.
+              When omitted, workload identity is used if the credentials JSON is a single object (not an array) with a non-empty federatedTokenFile and no or empty clientSecret, otherwise service principal.
             properties:
               type:
                 description: Type of credentials used to authenticate to the Microsoft
