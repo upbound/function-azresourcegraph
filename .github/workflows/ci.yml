@@ -6,6 +6,7 @@ on:
       - main
       - release-*
   pull_request: {}
+  merge_group: {}
   workflow_dispatch:
     inputs:
       version:
@@ -154,8 +155,10 @@ jobs:
 
   # This job downloads the single-platform packages built by the build job, and
   # pushes them as a multi-platform package. We only push the package it the
-  # XPKG_ACCESS_ID and XPKG_TOKEN secrets were provided.
+  # XPKG_ACCESS_ID and XPKG_TOKEN secrets were provided. Not in the merge queue:
+  # the merged commit is pushed from main.
   push:
+    if: github.event_name != 'merge_group'
     runs-on: ubuntu-24.04
     needs:
       - build
@@ -195,10 +198,10 @@ jobs:
       # Go's pseudo-versions: https://go.dev/ref/mod#pseudo-versions.
       - name: Set Default Multi-Platform Package Version
         if: env.XPKG_VERSION == ''
-        run: echo "XPKG_VERSION=v0.0.0-$(date -d@$(git show -s --format=%ct) +%Y%m%d%H%M%S)-$(git rev-parse --short=12 HEAD)" >> $GITHUB_ENV
+        run: echo "XPKG_VERSION=v0.0.0-$(date -d@"$(git show -s --format=%ct)" +%Y%m%d%H%M%S)-$(git rev-parse --short=12 HEAD)" >> "$GITHUB_ENV"
 
       - name: Push Multi-Platform Package to Upbound
         if: env.XPKG_ACCESS_ID != ''
         # XPKG repo name can't contain uppercase characters
         # See https://github.com/orgs/community/discussions/25768#discussioncomment-8057564 for XPKG@L lowercase explanation
-        run: "./crossplane --verbose xpkg push --package-files $(echo *.xpkg|tr ' ' ,) ${XPKG@L}:${{ env.XPKG_VERSION }}"
+        run: ./crossplane --verbose xpkg push --package-files "$(echo *.xpkg|tr ' ' ,)" "${XPKG@L}:${{ env.XPKG_VERSION }}"

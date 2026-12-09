@@ -1,0 +1,9 @@
+# Managed centrally in upbound/sa-up (gitops/shared-files/functions) and synced to
+# the function-* repos as .github/CODEOWNERS. Edit it there.
+#
+# Only paths whose code runs with the e2e robot's credentials in the merge queue
+# (the workflows, and the e2e harness with its hook scripts) need a code owner's
+# review. Everything else has no owner, so Renovate's own approval still merges
+# dependency updates.
+/.github/ @upbound/team-solutions @haarchri
+/e2e/ @upbound/team-solutions @haarchri

@@ -4,54 +4,36 @@ name: End to End Testing
 # synced to the function-* repos. Edit it there, not in the individual repos.
 #
 # Runs the repo's end-to-end harness (the up project under e2e/) against a real
-# Spaces control plane. The function is built from the PR head, pushed to a dev
-# tag, and installed as a pinned dependency of the e2e project. Cloud credentials
-# are in-cluster: the function signs in with its pod's Upbound OIDC token (no cloud
-# secrets here). See the repo's e2e/README.md.
+# Spaces control plane, in the merge queue. The function is built from the merge
+# group commit, pushed to a dev tag, and installed as a pinned dependency of the
+# e2e project. Cloud credentials are in-cluster: the function signs in with its
+# pod's Upbound OIDC token (no cloud secrets here). See the repo's e2e/README.md.
 #
-# This job builds and runs code from the pull request with secrets, so it is kept
-# narrow: a read-only GITHUB_TOKEN that is not left in the checkout, only the e2e
-# robot's Upbound credentials (never the deploy robot's), and re-runs on new
-# commits only for branches in this repo. A fork PR needs the label again after
-# every push.
+# Trust model: PR code reaches the e2e robot's Upbound credentials (never the
+# deploy robot's) only after review, in the merge queue: they are secrets of the
+# environment e2e (not repository secrets), which only gh-readonly-queue/main/*
+# may use. A PR's workflow and e2e harness changes run in the queue too, so
+# .github/ and e2e/ need a code owner's review (the synced .github/CODEOWNERS plus
+# the branch protection rule requiring code-owner reviews).
+# The GITHUB_TOKEN is read-only and not left in the checkout.
 #
 # Repos without an e2e/ harness yet pass this check trivially, so the workflow can
 # be rolled out fleet-wide before every repo has tests.
 
 on:
-  # https://securitylab.github.com/resources/github-actions-preventing-pwn-requests/
-  # pull_request_target is potentially dangerous target so we keep it strict
-  # under the label and benefit from secret propagation
-  pull_request_target:
-    types:
-      - synchronize
-      - labeled
+  # On pull_request the required check e2e passes with a notice; e2e itself
+  # runs on merge_group.
+  pull_request: {}
+  merge_group: {}
 
 permissions:
   contents: read
-
-# One run per pull request: adding run-e2e-tests again, or a new commit on a
-# branch in this repo, replaces an older run of the same PR. Every other event
-# (another label, a push to a fork) gets a group of its own, so it can never
-# cancel a run in progress.
-concurrency:
-  group: >-
-    e2e-pr-${{ github.event.pull_request.number }}-${{
-    (github.event.label.name == 'run-e2e-tests' ||
-     (github.event.action == 'synchronize' &&
-      github.event.pull_request.head.repo.full_name == github.repository))
-    && 'run' || github.run_id }}
-  cancel-in-progress: true
 
 env:
   # Pinned CLI versions (Renovate in upbound/sa-up bumps them).
   UP_VERSION: v0.56.0
   XP_CHANNEL: stable
   XP_VERSION: v2.5.0
-  UP_API_TOKEN: ${{ secrets.UP_E2E_API_TOKEN }}
-  UP_ORG: ${{ secrets.UP_E2E_ORG }}
-  UP_GROUP: ${{ secrets.UP_E2E_GROUP }}
-  UP_ROBOT_ID: ${{ secrets.UP_E2E_ROBOT_ID }}
   # Throwaway e2e artifacts (the built function + the e2e project) are pushed under
   # the e2e org (UP_ORG) the robot owns -- the e2e robot can't push to the
   # github.repository (upbound/) namespace.
@@ -59,14 +41,15 @@ env:
 
 jobs:
   e2e:
-    # Not "e2e": branch protection requires the "e2e" commit status that the
-    # report job below posts, not this job's check.
+    # Not "e2e": that required check is the report job below.
     name: e2e-run
-    if: >-
-      contains(github.event.pull_request.labels.*.name, 'run-e2e-tests') &&
-      (github.event.label.name == 'run-e2e-tests' ||
-       (github.event.action == 'synchronize' &&
-        github.event.pull_request.head.repo.full_name == github.repository))
+    if: github.event_name == 'merge_group'
+    environment: e2e
+    env:
+      UP_API_TOKEN: ${{ secrets.UP_E2E_API_TOKEN }}
+      UP_ORG: ${{ secrets.UP_E2E_ORG }}
+      UP_GROUP: ${{ secrets.UP_E2E_GROUP }}
+      UP_ROBOT_ID: ${{ secrets.UP_E2E_ROBOT_ID }}
     # up test names the control plane <project>-uptest-<test>, so every run in this
     # repo uses the same one: run them one at a time.
     concurrency:
@@ -78,7 +61,7 @@ jobs:
         id: checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.merge_group.head_sha }}
           persist-credentials: false
 
       # Repos that don't yet have an e2e harness pass without doing anything.
@@ -115,7 +98,7 @@ jobs:
             [ -n "${!v}" ] || missing="$missing UP_E2E_${v#UP_}"
           done
           if [ -n "$missing" ]; then
-            echo "::error::Missing e2e secrets:$missing (managed in solutions-gitops-prod)"
+            echo "::error::Missing e2e secrets:$missing in environment e2e (managed in solutions-gitops-prod)"
             exit 1
           fi
 
@@ -140,7 +123,7 @@ jobs:
         if: steps.harness.outputs.present == 'true'
         uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4
 
-      # Build the function from the PR head so e2e exercises this PR's code.
+      # Build the function from the merge group commit so e2e exercises the PR.
       - name: Build function runtime image
         if: steps.harness.outputs.present == 'true'
         uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf # v7
@@ -264,28 +247,23 @@ jobs:
           CLEANUP: after
         run: *delete-control-planes
 
-  # Branch protection requires the "e2e" commit status, not a job check. GitHub
-  # reports a skipped job as success, and every event that doesn't start a run
-  # (another label, a push to a fork) skips the e2e job. Only a run that actually
-  # finished posts "e2e", so a skipped run can't turn a failed e2e green, and a
-  # new commit has no "e2e" until a run passes on it. This job runs no code from
-  # the pull request, so it is the only one that can write statuses.
+  # The required check "e2e", on both events. Not the e2e job itself: its
+  # control-plane concurrency group would hold a PR's check behind queued runs.
+  # On a pull request it passes with a notice, without secrets, environment or
+  # checkout. In the merge queue it passes only if e2e-run succeeded.
   report:
-    name: e2e-report
+    name: e2e
     needs: e2e
-    if: always() && (needs.e2e.result == 'success' || needs.e2e.result == 'failure')
-    permissions:
-      statuses: write
+    if: always()
     runs-on: ubuntu-24.04
     steps:
-      - name: Post the e2e commit status
+      - name: Report the e2e result
         env:
-          GH_TOKEN: ${{ github.token }}
           RESULT: ${{ needs.e2e.result }}
-          SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          gh api -X POST "repos/${GITHUB_REPOSITORY}/statuses/${SHA}" \
-            -f state="${RESULT}" \
-            -f context=e2e \
-            -f description="End to End Testing: ${RESULT}" \
-            -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          if [ "${GITHUB_EVENT_NAME}" = pull_request ]; then
+            echo "::notice::e2e runs in the merge queue, after the PR is approved and queued."
+            exit 0
+          fi
+          echo "e2e-run: ${RESULT}"
+          [ "${RESULT}" = success ]
