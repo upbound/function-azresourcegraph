@@ -11,14 +11,14 @@
   // renovate-approve approves it (it reads "Automerge: Enabled" from the PR body
   // when the PR opens), Renovate turns on auto-merge, and GitHub adds it to the
   // merge queue, where the required checks (build, lint, unit-test, e2e) run on
-  // the merge group commit. The run-e2e-tests label is no longer needed for that
-  // (e2e runs in the merge queue); it is kept so Renovate PRs stay recognisable.
+  // the merge group commit. No run-e2e-tests label: e2e runs in the merge queue,
+  // and that label now asks for a pre-merge run; 'automated' (and 'security')
+  // keep Renovate PRs recognisable.
   autoApprove: true,
   automerge: true,
   automergeType: 'pr',
   labels: [
     'automated',
-    'run-e2e-tests',
   ],
   // The "Automerge: Enabled" note (configDescription) and the rebase checkbox
   // (controls) come before the release and vulnerability notes. GitHub cuts PR
@@ -161,7 +161,6 @@
     labels: [
       'automated',
       'security',
-      'run-e2e-tests',
     ],
     // Explicit, although the top level already sets them: Renovate force-applies
     // this block to security updates, so these can't be overridden by a rule.
