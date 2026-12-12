@@ -2,7 +2,7 @@ module github.com/upbound/function-azresourcegraph
 
 go 1.26.10
 
-toolchain go1.26.12
+toolchain go1.27.5
 
 require (
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.24.1
